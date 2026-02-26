@@ -53,7 +53,7 @@
 #define PBin(n)           BIT_ADDR(GPIOB_IDR_Addr, n)
 #define SDA_IN()          {GPIOB->MODER &= ~(3 << (9 * 2)); GPIOB->MODER |= 0 << 9 * 2;}
 #define SDA_OUT()         {GPIOB->MODER &= ~(3 << (9 * 2)); GPIOB->MODER |= 1 << 9 * 2;}
-#define IIC_SCL           PBout(8)
+#define IIC_SCL           PBout(6)
 #define IIC_SDA           PBout(9)
 #define READ_SDA          PBin(9)
 
@@ -71,7 +71,7 @@ uint8_t iic_init(void)
     __HAL_RCC_GPIOB_CLK_ENABLE();
     
     /* iic gpio init */
-    GPIO_Initure.Pin = GPIO_PIN_8 | GPIO_PIN_9;
+    GPIO_Initure.Pin = GPIO_PIN_6 | GPIO_PIN_9;
     GPIO_Initure.Mode = GPIO_MODE_OUTPUT_PP;   
     GPIO_Initure.Pull = GPIO_PULLUP;
     GPIO_Initure.Speed = GPIO_SPEED_FREQ_HIGH;
@@ -95,7 +95,7 @@ uint8_t iic_init(void)
 uint8_t iic_deinit(void)
 {
     /* iic gpio deinit */
-    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_8 | GPIO_PIN_9);
+    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_6 | GPIO_PIN_9);
     
     return 0;
 }
