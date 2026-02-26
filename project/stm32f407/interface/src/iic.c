@@ -67,6 +67,14 @@
 #define I2C_SPEEDCLOCK                 100000
 #define I2C_DUTYCYCLE            LL_I2C_DUTYCYCLE_2
 #define I2C_REQUEST_WRITE                       0x00
+#if defined(HW_I2C_INTR)
+volatile uint8_t g_addr;
+volatile uint8_t g_reg;
+volatile uint8_t *g_buf;
+volatile uint16_t g_len;
+volatile uint16_t g_done;
+volatile uint16_t g_reg_sent;
+#endif /* HW_I2C_INTR */
 #endif /* HW_I2C */
 
 /**
@@ -121,6 +129,15 @@ uint8_t iic_init(void)
   /* Enable the peripheral clock for I2C1 */
   LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_I2C1);
 
+#if defined(HW_I2C_INTR)
+  NVIC_SetPriority(I2C1_EV_IRQn, 0);  
+  NVIC_EnableIRQ(I2C1_EV_IRQn);
+#if defined(HW_I2C_INTR_ERR)
+  NVIC_SetPriority(I2C1_ER_IRQn, 0);  
+  NVIC_EnableIRQ(I2C1_ER_IRQn);
+#endif /* HW_I2C_INTR_ERR */
+#endif /* HW_I2C_INTR */
+
   /* (3) Configure I2C1 functional parameters ********************************/
   
   /* Disable I2C1 prior modifying configuration registers */
@@ -132,6 +149,12 @@ uint8_t iic_init(void)
   LL_I2C_ConfigSpeed(I2C1, PCLK1_Frequency, I2C_SPEEDCLOCK, I2C_DUTYCYCLE);
 
   LL_I2C_Enable(I2C1);
+#if defined(HW_I2C_INTR)
+  LL_I2C_EnableIT_EVT(I2C1);
+#if defined(HW_I2C_INTR_ERR)
+  LL_I2C_EnableIT_ERR(I2C1);
+#endif /* HW_I2C_INTR_ERR */
+#endif /* HW_I2C_INTR */
 #endif /* HW_I2C */
     return 0;
 }
@@ -405,6 +428,15 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
     /* send a stop */
     a_iic_stop();
 #else
+#if defined(HW_I2C_INTR)
+  g_addr = addr;
+  g_reg = reg;
+  g_len = len;
+  g_buf = buf;
+  g_done = 0;
+  g_reg_sent = 0;
+#endif /* HW_I2C_INTR */
+
   /* (1) Prepare acknowledge for Master data reception ************************/
   LL_I2C_AcknowledgeNextData(I2C1, LL_I2C_ACK);
   
@@ -412,6 +444,7 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
   /* Master Generate Start condition */
   LL_I2C_GenerateStartCondition(I2C1);
 
+#if !defined(HW_I2C_INTR)
   /* (3) Loop until Start Bit transmitted (SB flag raised) ********************/
   /* Loop until SB flag is raised  */
   while(!LL_I2C_IsActiveFlag_SB(I2C1))
@@ -455,6 +488,11 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
 
   /* (10) Wait for Last TXE */
   while(!LL_I2C_IsActiveFlag_TXE(I2C1)) {}
+#else
+  while(!g_done)
+  {
+  }
+#endif /* HW_I2C_INTR */
 
   /* (11) Generate Stop Condition */
   LL_I2C_GenerateStopCondition(I2C1);
@@ -731,3 +769,51 @@ uint8_t iic_read_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t le
 #endif /* HW_I2C */
     return 0;
 }
+
+#if defined(HW_I2C)
+#if defined(HW_I2C_INTR)
+void I2C1_EV_IRQHandler(void)
+{
+  /* Check SB flag value in ISR register */
+  if(LL_I2C_IsActiveFlag_SB(I2C1))
+  {
+    /* Send Slave address with a 7-Bit SLAVE_OWN_ADDRESS for a read request */
+    LL_I2C_TransmitData8(I2C1, g_addr | I2C_REQUEST_WRITE);
+  }
+  /* Check ADDR flag value in ISR register */
+  else if(LL_I2C_IsActiveFlag_ADDR(I2C1))
+  {
+    LL_I2C_EnableIT_BUF(I2C1);
+    /* Clear ADDR flag value in ISR register */
+    LL_I2C_ClearFlag_ADDR(I2C1);
+  }
+  /* Check BTF flag value in ISR register */
+  else if(LL_I2C_IsActiveFlag_TXE(I2C1))
+  {
+    if(!g_reg_sent) {
+      LL_I2C_TransmitData8(I2C1, g_reg);
+      g_reg_sent = 1;
+    } else if(g_len) {
+      LL_I2C_TransmitData8(I2C1, (*g_buf++));
+      g_len--;
+    } else {
+      LL_I2C_DisableIT_BUF(I2C1);
+      g_done = 1;
+    }
+  }
+}
+
+#if defined(HW_I2C_INTR_ERR)
+/**
+  * Brief   This function handles I2C2 (Master) error interrupt request.
+  * Param   None
+  * Retval  None
+  */
+void I2C1_ER_IRQHandler(void)
+{
+  /* Call Error function */
+  Error_Callback();
+}
+#endif /* HW_I2C_INTR_ERR */
+#endif /* HW_I2C_INTR */
+#endif /* HW_I2C */
