@@ -241,11 +241,11 @@ static uint8_t a_ssd1309_gram_draw_point(ssd1309_handle_t *handle, uint8_t x, ui
     temp = 1 << bx;                           /* set data */
     if (data != 0)                            /* if 1  */
     {
-        handle->gram[x][pos] |= temp;         /* set 1 */
+        handle->gram[pos][x] |= temp;         /* set 1 */
     }
     else
     {
-        handle->gram[x][pos] &= ~temp;        /* set 0 */
+        handle->gram[pos][x] &= ~temp;        /* set 0 */
     }
   
     return 0;                                 /* success return 0 */
@@ -345,6 +345,10 @@ uint8_t ssd1309_clear(ssd1309_handle_t *handle)
     }
     
     for (i = 0; i < 8; i++)                                                                           /* write 8 page */
+        for (n = 0; n < 128; n++)                                                                     /* write 128 */
+            handle->gram[i][n] = 0x00;                                                                /* set black */
+
+    for (i = 0; i < 8; i++)                                                                           /* write 8 page */
     {  
         if (a_ssd1309_write_byte(handle, SSD1309_CMD_PAGE_ADDR + i, SSD1309_CMD) != 0)                /* set page */
         {
@@ -364,15 +368,10 @@ uint8_t ssd1309_clear(ssd1309_handle_t *handle)
             
             return 1;                                                                                 /* return error */
         }
-        for (n = 0; n < 128; n++)                                                                     /* write 128 */
-        {
-            handle->gram[n][i] = 0x00;                                                                /* set black */
-            if (a_ssd1309_write_byte(handle, handle->gram[n][i], SSD1309_DATA) != 0)                  /* write data */
-            {
-                handle->debug_print("ssd1309: write byte failed.\n");                                 /* write byte failed */
+        if(a_ssd1309_multiple_write_byte(handle, &handle->gram[i][0], 128, SSD1309_DATA) != 0) {
+            handle->debug_print("ssd1309: multiple write byte failed.\n");                            /* write multiple byte failed */
                 
-                return 1;                                                                             /* return error */
-            }
+            return 1;                                                                                 /* return error */
         }
     }
     
@@ -392,7 +391,6 @@ uint8_t ssd1309_clear(ssd1309_handle_t *handle)
 uint8_t ssd1309_gram_update(ssd1309_handle_t *handle)
 {
     uint8_t i;
-    uint8_t n;
     
     if (handle == NULL)                                                                               /* check handle */
     {
@@ -423,14 +421,10 @@ uint8_t ssd1309_gram_update(ssd1309_handle_t *handle)
             
             return 1;                                                                                 /* return error */
         }
-        for (n = 0; n < 128; n++)                                                                     /* write 128 */
-        {
-            if (a_ssd1309_write_byte(handle, handle->gram[n][i], SSD1309_DATA) != 0)                  /* write data */
-            {
-                handle->debug_print("ssd1309: write byte failed.\n");                                 /* write byte failed */
+        if(a_ssd1309_multiple_write_byte(handle, &handle->gram[i][0], 128, SSD1309_DATA) != 0) {
+            handle->debug_print("ssd1309: multiple write byte failed.\n");                            /* write byte failed */
                 
-                return 1;                                                                             /* return error */
-            }
+            return 1;                                                                                 /* return error */
         }
     }
     
@@ -477,11 +471,11 @@ uint8_t ssd1309_write_point(ssd1309_handle_t *handle, uint8_t x, uint8_t y, uint
     temp = 1 << bx;                                                                                            /* set data */
     if (data != 0)                                                                                             /* check the data */
     {
-        handle->gram[x][pos] |= temp;                                                                          /* set 1 */
+        handle->gram[pos][x] |= temp;                                                                          /* set 1 */
     }
     else
     {
-        handle->gram[x][pos] &= ~temp;                                                                         /* set 0 */
+        handle->gram[pos][x] &= ~temp;                                                                         /* set 0 */
     }
     if (a_ssd1309_write_byte(handle, SSD1309_CMD_PAGE_ADDR + pos, SSD1309_CMD) != 0)                           /* write page addr */
     {
@@ -501,7 +495,7 @@ uint8_t ssd1309_write_point(ssd1309_handle_t *handle, uint8_t x, uint8_t y, uint
         
         return 1;                                                                                              /* return error */
     }
-    if (a_ssd1309_write_byte(handle, handle->gram[x][pos], SSD1309_DATA) != 0)                                 /* write data */
+    if (a_ssd1309_write_byte(handle, handle->gram[pos][x], SSD1309_DATA) != 0)                                 /* write data */
     {
         handle->debug_print("ssd1309: write byte failed.\n");                                                  /* write byte failed */
         
@@ -551,7 +545,7 @@ uint8_t ssd1309_read_point(ssd1309_handle_t *handle, uint8_t x, uint8_t y, uint8
     pos = y / 8;                                                     /* get y page */
     bx = y % 8;                                                      /* get y point */
     temp = 1 << bx;                                                  /* set data */
-    if ((handle->gram[x][pos] & temp) != 0)                          /* get data */
+    if ((handle->gram[pos][x] & temp) != 0)                          /* get data */
     {
         *data = 1;                                                   /* set 1 */
     }
@@ -603,11 +597,11 @@ uint8_t ssd1309_gram_write_point(ssd1309_handle_t *handle, uint8_t x, uint8_t y,
     temp = 1 << bx;                                                  /* set data */
     if (data != 0)                                                   /* if 1 */
     {
-        handle->gram[x][pos] |= temp;                                /* set 1 */
+        handle->gram[pos][x] |= temp;                                /* set 1 */
     }
     else
     {
-        handle->gram[x][pos] &= ~temp;                               /* set 0 */
+        handle->gram[pos][x] &= ~temp;                               /* set 0 */
     }
   
     return 0;                                                        /* success return 0 */
@@ -651,7 +645,7 @@ uint8_t ssd1309_gram_read_point(ssd1309_handle_t *handle, uint8_t x, uint8_t y, 
     pos = y / 8;                                                     /* get y page */
     bx = y % 8;                                                      /* get y point */
     temp = 1 << bx;                                                  /* set data */
-    if ((handle->gram[x][pos] & temp) != 0)                          /* get data */
+    if ((handle->gram[pos][x] & temp) != 0)                          /* get data */
     {
         *data = 1;                                                   /* set 1 */
     }
