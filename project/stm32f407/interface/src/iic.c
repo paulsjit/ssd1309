@@ -35,8 +35,15 @@
  */
 
 #include "iic.h"
+#if !defined(HW_I2C)
 #include "delay.h"
+#else
+#include "stm32f2xx_ll_gpio.h"
+#include "stm32f2xx_ll_i2c.h"
+#include "stm32f2xx_ll_bus.h"
+#endif /* HW_I2C */
 
+#if !defined(HW_I2C)
 /**
  * @brief bit operate definition
  */
@@ -56,6 +63,11 @@
 #define IIC_SCL           PBout(6)
 #define IIC_SDA           PBout(9)
 #define READ_SDA          PBin(9)
+#else
+#define I2C_SPEEDCLOCK                 100000
+#define I2C_DUTYCYCLE            LL_I2C_DUTYCYCLE_2
+#define I2C_REQUEST_WRITE                       0x00
+#endif /* HW_I2C */
 
 /**
  * @brief  iic bus init
@@ -65,6 +77,7 @@
  */
 uint8_t iic_init(void)
 {
+#if !defined(HW_I2C)
     GPIO_InitTypeDef GPIO_Initure;
     
     /* enable iic gpio clock */
@@ -82,7 +95,44 @@ uint8_t iic_init(void)
     
     /* set scl high */
     IIC_SCL = 1;
-    
+#else
+  /* (1) Enables GPIO clock and configures the I2C1 pins **********************/
+  /*    (SCL on PB.6, SDA on PB.9)                     **********************/
+
+  /* Enable the peripheral clock of GPIOB */
+  LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOB);
+
+  /* Configure SCL Pin as : Alternate function, High Speed, Open drain, Pull up */
+  LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_6, LL_GPIO_MODE_ALTERNATE);
+  LL_GPIO_SetAFPin_0_7(GPIOB, LL_GPIO_PIN_6, LL_GPIO_AF_4);
+  LL_GPIO_SetPinSpeed(GPIOB, LL_GPIO_PIN_6, LL_GPIO_SPEED_FREQ_HIGH);
+  LL_GPIO_SetPinOutputType(GPIOB, LL_GPIO_PIN_6, LL_GPIO_OUTPUT_PUSHPULL);
+  LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_6, LL_GPIO_PULL_UP);
+
+  /* Configure SDA Pin as : Alternate function, High Speed, Open drain, Pull up */
+  LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_9, LL_GPIO_MODE_ALTERNATE);
+  LL_GPIO_SetAFPin_8_15(GPIOB, LL_GPIO_PIN_9, LL_GPIO_AF_4);
+  LL_GPIO_SetPinSpeed(GPIOB, LL_GPIO_PIN_9, LL_GPIO_SPEED_FREQ_HIGH);
+  LL_GPIO_SetPinOutputType(GPIOB, LL_GPIO_PIN_9, LL_GPIO_OUTPUT_PUSHPULL);
+  LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_9, LL_GPIO_PULL_UP);
+
+  /* (2) Enable the I2C1 peripheral clock *************************************/
+
+  /* Enable the peripheral clock for I2C1 */
+  LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_I2C1);
+
+  /* (3) Configure I2C1 functional parameters ********************************/
+  
+  /* Disable I2C1 prior modifying configuration registers */
+  LL_I2C_Disable(I2C1);
+  
+  uint32_t PCLK1_Frequency = HAL_RCC_GetPCLK1Freq();
+
+  /* Configure the SCL Clock Speed */
+  LL_I2C_ConfigSpeed(I2C1, PCLK1_Frequency, I2C_SPEEDCLOCK, I2C_DUTYCYCLE);
+
+  LL_I2C_Enable(I2C1);
+#endif /* HW_I2C */
     return 0;
 }
 
@@ -94,12 +144,15 @@ uint8_t iic_init(void)
  */
 uint8_t iic_deinit(void)
 {
+#if !defined(HW_I2C)
     /* iic gpio deinit */
     HAL_GPIO_DeInit(GPIOB, GPIO_PIN_6 | GPIO_PIN_9);
+#endif /* HW_I2C */
     
     return 0;
 }
 
+#if !defined(HW_I2C)
 /**
  * @brief iic bus send start
  * @note  none
@@ -250,6 +303,7 @@ static uint8_t a_iic_read_byte(uint8_t ack)
     
     return receive;
 }
+#endif /* HW_I2C */
 
 /**
  * @brief     iic bus write command
@@ -263,6 +317,7 @@ static uint8_t a_iic_read_byte(uint8_t ack)
  */
 uint8_t iic_write_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     uint16_t i; 
     
     /* send a start */
@@ -292,6 +347,7 @@ uint8_t iic_write_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
     
     /* send a stop */
     a_iic_stop();
+#endif /* HW_I2C */
     
     return 0;
 } 
@@ -309,6 +365,7 @@ uint8_t iic_write_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
  */
 uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     uint16_t i; 
     
     /* send a start */
@@ -347,6 +404,61 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
     
     /* send a stop */
     a_iic_stop();
+#else
+  /* (1) Prepare acknowledge for Master data reception ************************/
+  LL_I2C_AcknowledgeNextData(I2C1, LL_I2C_ACK);
+  
+  /* (2) Initiate a Start condition to the Slave device ***********************/
+  /* Master Generate Start condition */
+  LL_I2C_GenerateStartCondition(I2C1);
+
+  /* (3) Loop until Start Bit transmitted (SB flag raised) ********************/
+  /* Loop until SB flag is raised  */
+  while(!LL_I2C_IsActiveFlag_SB(I2C1))
+  {
+  }
+
+  /* (4) Send Slave address with a write request */
+  LL_I2C_TransmitData8(I2C1, addr | I2C_REQUEST_WRITE);
+
+  /* (5) Loop until Address Acknowledgement received (ADDR flag raised) *******/
+  /* Loop until ADDR flag is raised  */
+  while(!LL_I2C_IsActiveFlag_ADDR(I2C1))
+  {
+  }
+
+  /* (6) Clear ADDR flag */
+  /* Clear ADDR flag value in ISR register */
+  LL_I2C_ClearFlag_ADDR(I2C1);
+
+  /* (7) Wait for First TXE */
+  while(!LL_I2C_IsActiveFlag_TXE(I2C1))
+  {
+  }
+
+  /* (8) Write data in Transmit Data register. */
+  /* TXE flag is cleared by writing data in TXDR register */
+  LL_I2C_TransmitData8(I2C1, reg);
+
+  while(len > 0)
+  {
+    /* (9) Transmit data (TXE flag raised) **********************************/
+    /* Check TXE flag value in ISR register */
+    if(LL_I2C_IsActiveFlag_TXE(I2C1))
+    {
+      /* Write data in Transmit Data register. */
+      /* TXE flag is cleared by writing data in TXDR register */
+      LL_I2C_TransmitData8(I2C1, (*buf++));
+      len--;
+    }
+  }
+
+  /* (10) Wait for Last TXE */
+  while(!LL_I2C_IsActiveFlag_TXE(I2C1)) {}
+
+  /* (11) Generate Stop Condition */
+  LL_I2C_GenerateStopCondition(I2C1);
+#endif /* HW_I2C */
     
     return 0;
 } 
@@ -364,6 +476,7 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
  */
 uint8_t iic_write_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     uint16_t i; 
     
     /* send a start */
@@ -411,6 +524,7 @@ uint8_t iic_write_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t l
     
     /* send a stop */
     a_iic_stop();
+#endif /* HW_I2C */
     
     return 0;
 } 
@@ -427,6 +541,7 @@ uint8_t iic_write_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t l
  */
 uint8_t iic_read_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     /* send a start */
     a_iic_start();
     
@@ -459,6 +574,7 @@ uint8_t iic_read_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
     
     /* send a stop */
     a_iic_stop(); 
+#endif /* HW_I2C */
     
     return 0;
 }
@@ -476,6 +592,7 @@ uint8_t iic_read_cmd(uint8_t addr, uint8_t *buf, uint16_t len)
  */
 uint8_t iic_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     /* send a start */
     a_iic_start();
     
@@ -529,6 +646,7 @@ uint8_t iic_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
     
     /* send a stop */
     a_iic_stop();
+#endif /* HW_I2C */
     
     return 0;
 }
@@ -546,6 +664,7 @@ uint8_t iic_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
  */
 uint8_t iic_read_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+#if !defined(HW_I2C)
     /* send a start */
     a_iic_start();
     
@@ -609,5 +728,6 @@ uint8_t iic_read_address16(uint8_t addr, uint16_t reg, uint8_t *buf, uint16_t le
     /* send a stop */
     a_iic_stop();
     
+#endif /* HW_I2C */
     return 0;
 }
