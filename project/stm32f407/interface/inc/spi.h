@@ -37,7 +37,7 @@
 #ifndef SPI_H
 #define SPI_H
 
-#include "stm32f4xx_hal.h"
+#include "stm32f2xx_hal.h"
 
 #ifdef __cplusplus
  extern "C" {
