@@ -488,14 +488,14 @@ uint8_t iic_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len)
 
   /* (10) Wait for Last TXE */
   while(!LL_I2C_IsActiveFlag_TXE(I2C1)) {}
+
+  /* (11) Generate Stop Condition */
+  LL_I2C_GenerateStopCondition(I2C1);
 #else
   while(!g_done)
   {
   }
 #endif /* HW_I2C_INTR */
-
-  /* (11) Generate Stop Condition */
-  LL_I2C_GenerateStopCondition(I2C1);
 #endif /* HW_I2C */
     
     return 0;
@@ -787,6 +787,13 @@ void I2C1_EV_IRQHandler(void)
     /* Clear ADDR flag value in ISR register */
     LL_I2C_ClearFlag_ADDR(I2C1);
   }
+  else if(LL_I2C_IsActiveFlag_BTF(I2C1))
+  {
+      (void)LL_I2C_ReceiveData8(I2C1);
+
+      LL_I2C_GenerateStopCondition(I2C1);
+      g_done = 1;
+  }
   /* Check BTF flag value in ISR register */
   else if(LL_I2C_IsActiveFlag_TXE(I2C1))
   {
@@ -796,9 +803,8 @@ void I2C1_EV_IRQHandler(void)
     } else if(g_len) {
       LL_I2C_TransmitData8(I2C1, (*g_buf++));
       g_len--;
-    } else {
-      LL_I2C_DisableIT_BUF(I2C1);
-      g_done = 1;
+      if(!g_len)
+          LL_I2C_DisableIT_BUF(I2C1);
     }
   }
 }
